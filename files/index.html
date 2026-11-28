@@ -1,0 +1,55 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pasar Ajaib</title><style id="css"></style></head><body><main>
+<h1>🛒 Pasar Ajaib</h1>
+<section id="join" class="card">
+ <label>Kode ruangan<input id="code" type="text" maxlength="5" autocapitalize="characters" autocomplete="off"></label>
+ <label>Nama kamu<input id="nama" type="text" maxlength="20" autocomplete="off"></label>
+ <b>Pilih tokoh</b><div id="avs"></div>
+ <b>Warna baju</b><div id="cols"></div>
+ <b>Pakaian</b><div><select id="outfit"><option>Kaos</option><option>Batik</option><option>Seragam</option><option>Celemek</option></select></div>
+ <button id="go">Masuk</button><div id="err" class="err" role="alert"></div>
+</section>
+<section id="lobby" class="card" hidden>
+ <h2 id="hi"></h2><div id="stat">Menunggu guru…</div>
+</section>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script><script src="shared.js"></script>
+<script>
+$('#css').textContent=CSS;
+const AV=['🧑‍🌾','👩‍🍳','👨‍🍳','🧕','👳','👵','👴','👧','👦','👩‍🎓','👨‍🎓','🧑‍🔧'];
+const COL=['#e53935','#1e88e5','#43a047','#fdd835','#8e24aa','#fb8c00'];
+let av=0,col=COL[0],user,code,unsub=[];
+$('#avs').innerHTML=AV.map((a,i)=>`<button class="av alt${i?'':' sel'}" data-i="${i}" aria-label="Tokoh ${i+1}">${a}</button>`).join('');
+$('#cols').innerHTML=COL.map((c,i)=>`<button class="sw${i?'':' sel'}" data-c="${c}" style="background:${c}" aria-label="Warna ${i+1}"></button>`).join('');
+$('#avs').onclick=e=>{const b=e.target.closest('.av');if(!b)return;av=+b.dataset.i;document.querySelectorAll('.av').forEach(x=>x.classList.toggle('sel',x===b))};
+$('#cols').onclick=e=>{const b=e.target.closest('.sw');if(!b)return;col=b.dataset.c;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('sel',x===b))};
+const err=m=>$('#err').textContent=m||'';
+const saved=localStorage.getItem('pa_session');
+if(saved){try{const s=JSON.parse(saved);$('#code').value=s.code;$('#nama').value=s.nama}catch(e){}}
+$('#go').onclick=async()=>{
+ err();const c=$('#code').value.trim().toUpperCase(),nama=$('#nama').value.trim();
+ if(c.length!==5)return err('Kode harus 5 huruf/angka.');
+ if(!nama)return err('Isi namamu dulu.');
+ try{
+  user=await ready;const room=await db.ref('rooms/'+c).get();
+  if(!room.exists())return err('Kode salah. Cek lagi ya.');
+  const r=room.val(),mine=r.players&&r.players[user.uid];
+  if(!mine){
+   if(r.status==='ended')return err('Permainan ini sudah selesai.');
+   if(r.status!=='lobby')return err('Permainan sudah dimulai. Minta guru membuka ruangan.');
+   if(Object.keys(r.players||{}).length>=(r.settings.maxPlayers||30))return err('Ruangan penuh.');
+  }
+  code=c;const pr=db.ref(`rooms/${c}/players/${user.uid}`);
+  await pr.update({name:nama,avatar:{id:av,color:col,outfit:$('#outfit').value},...(mine?{}:{joinedAt:firebase.database.ServerValue.TIMESTAMP})});
+  db.ref('.info/connected').on('value',s=>{if(s.val()){pr.child('online').onDisconnect().set(false);pr.child('online').set(true)}});
+  localStorage.setItem('pa_session',JSON.stringify({code:c,nama}));
+  $('#join').hidden=true;$('#lobby').hidden=false;$('#hi').textContent='Halo, '+nama+'! Ruangan '+c;
+  db.ref(`rooms/${c}/status`).on('value',s=>{const v=s.val();
+   $('#stat').textContent={lobby:'Menunggu guru menekan Mulai…',running:'Permainan dimulai! (layar permainan dibuat di tahap b–c)',paused:'Dijeda oleh guru.',ended:'Permainan selesai.'}[v]||''});
+  pr.on('value',s=>{if(!s.exists()){location.reload()}}); // dikeluarkan guru
+ }catch(e){err('Gagal terhubung. Cek internet atau konfigurasi Firebase.');console.error(e)}
+};
+</script></body></html>

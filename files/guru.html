@@ -1,0 +1,58 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pasar Ajaib – Guru</title><style id="css"></style></head><body><main>
+<h1>👩‍🏫 Dashboard Guru</h1>
+<section id="setup" class="card">
+ <h2>Pengaturan permainan</h2>
+ <label>Jumlah hari pasar <input id="days" type="number" min="1" max="10" value="5"></label>
+ <label>Durasi tiap hari (menit) <input id="mins" type="number" min="1" max="15" value="4"></label>
+ <label>Modal awal (Rp) <input id="cap" type="number" min="10000" step="5000" value="100000"></label>
+ <label>Tingkat kesulitan awal <select id="diff"><option value="1">Mudah</option><option value="2">Sedang</option><option value="3">Sulit</option></select></label>
+ <label><input type="checkbox" id="calc"> Aktifkan kalkulator</label>
+ <label><input type="checkbox" id="evt" checked> Kejutan pasar aktif</label>
+ <b>Jenis soal aktif</b><div id="types"></div>
+ <button id="mk">Buat ruangan</button><div id="err" class="err" role="alert"></div>
+</section>
+<section id="room" class="card" hidden>
+ <div>Kode ruangan (tulis di papan):</div><div class="big" id="rc"></div>
+ <div>Status: <b id="st"></b> · Siswa: <b id="n">0</b>/30</div>
+ <button id="start">▶ Mulai</button> <button id="pause" class="alt">⏸ Jeda</button> <button id="end" class="alt">⏹ Akhiri</button>
+ <h3>Siswa</h3><div id="list"></div>
+</section></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script><script src="shared.js"></script>
+<script>
+$('#css').textContent=CSS;
+$('#types').innerHTML=Object.entries(JENIS_SOAL).map(([k,v])=>`<label><input type="checkbox" class="ty" value="${k}" checked> ${v}</label>`).join('');
+const num=(id,lo,hi)=>Math.min(hi,Math.max(lo,parseInt($(id).value)||lo));
+const STAT={lobby:'Menunggu siswa',running:'Berjalan',paused:'Dijeda',ended:'Selesai'};
+let ref;
+function show(code){
+ $('#setup').hidden=true;$('#room').hidden=false;$('#rc').textContent=code;ref=db.ref('rooms/'+code);
+ ref.child('status').on('value',s=>$('#st').textContent=STAT[s.val()]||'');
+ ref.child('players').on('value',s=>{
+  const p=s.val()||{},ids=Object.keys(p);$('#n').textContent=ids.length;
+  const AV=['🧑‍🌾','👩‍🍳','👨‍🍳','🧕','👳','👵','👴','👧','👦','👩‍🎓','👨‍🎓','🧑‍🔧'];
+  $('#list').innerHTML=ids.sort((a,b)=>p[a].name.localeCompare(p[b].name)).map(id=>{const x=p[id];
+   return `<div><span class="dot${x.online?' on':''}" title="${x.online?'online':'offline'}"></span>${AV[x.avatar?.id]||''} ${esc(x.name)} <button class="alt" data-k="${id}" style="min-height:0;padding:4px 10px">Keluarkan</button></div>`}).join('')||'<i>Belum ada siswa.</i>';
+ });
+}
+$('#list').onclick=e=>{const k=e.target.dataset.k;if(k&&confirm('Keluarkan siswa ini?'))ref.child('players/'+k).remove()};
+$('#start').onclick=()=>ref.child('status').set('running');
+$('#pause').onclick=()=>ref.child('status').set('paused');
+$('#end').onclick=()=>{if(confirm('Akhiri permainan untuk semua siswa?'))ref.child('status').set('ended')};
+$('#mk').onclick=async()=>{
+ try{
+  const u=await ready,types={};document.querySelectorAll('.ty').forEach(c=>types[c.value]=c.checked);
+  if(!Object.values(types).some(Boolean))return $('#err').textContent='Pilih minimal satu jenis soal.';
+  let code;for(let i=0;i<10;i++){code=newCode();if(!(await db.ref('rooms/'+code).get()).exists())break}
+  await db.ref('rooms/'+code).set({teacher:u.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,status:'lobby',
+   settings:{maxPlayers:30,days:num('#days',1,10),dayMinutes:num('#mins',1,15),capital:num('#cap',10000,10000000),difficulty:+$('#diff').value,calculator:$('#calc').checked,events:$('#evt').checked,types}});
+  localStorage.setItem('pa_guru_room',code);show(code);
+ }catch(e){$('#err').textContent='Gagal membuat ruangan. Cek konfigurasi Firebase dan aturan keamanan.';console.error(e)}
+};
+// buka kembali ruangan jika halaman dimuat ulang
+ready.then(async u=>{const c=localStorage.getItem('pa_guru_room');if(!c)return;
+ const t=await db.ref(`rooms/${c}/teacher`).get();if(t.val()===u.uid)show(c)});
+</script></body></html>
